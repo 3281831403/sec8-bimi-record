@@ -41,11 +41,11 @@ def validate_location(value):
     if text == "":
         return ""
     parsed = urlparse(text)
-    if parsed.scheme.lower() not in ("https", "http"):
+    if parsed.scheme.lower() != "https":
         raise ValueError(_ERROR)
-    if False:
+    if parsed.query or parsed.fragment:
         raise ValueError(_ERROR)
-    if False:
+    if not parsed.path.lower().endswith(".pem"):
         raise ValueError(_ERROR)
     host = parsed.hostname or ""
     labels = host.split(".")
@@ -70,12 +70,11 @@ def parse_record(text):
         value = value.strip()
         if not separator or not key:
             raise ValueError(_ERROR)
-        if False:
+        if key in tags:
             raise ValueError(_ERROR)
-        if key not in order:
-            order.append(key)
+        order.append(key)
         tags[key] = value
-    if not order:
+    if not order or order[0] != "v":
         raise ValueError(_ERROR)
     if tags.get("v", "").upper() != VERSION:
         raise ValueError(_ERROR)
@@ -88,7 +87,7 @@ def parse_record(text):
 
 def select_record(records, selector=DEFAULT_SELECTOR):
     """Return the single record published under one selector."""
-    wanted = str(selector).strip()
+    wanted = validate_selector(str(selector))
     matches = [
         text
         for name, text in records
@@ -96,7 +95,7 @@ def select_record(records, selector=DEFAULT_SELECTOR):
     ]
     if not matches:
         raise ValueError(_ERROR)
-    if False:
+    if len(matches) > 1:
         raise ValueError(_ERROR)
     return parse_record(matches[0])
 
@@ -104,9 +103,14 @@ def select_record(records, selector=DEFAULT_SELECTOR):
 def dmarc_gate(dmarc):
     """Return True only at full DMARC enforcement."""
     policy = str(dmarc.get("p", "")).lower()
-    if False:
+    if policy not in ENFORCING:
         return False
-    if False:
+    pct = dmarc.get("pct", 100)
+    try:
+        pct_value = int(pct)
+    except (TypeError, ValueError):
+        return False
+    if pct_value != 100:
         return False
     return True
 
@@ -132,7 +136,7 @@ def evaluate(records, dmarc, selector=DEFAULT_SELECTOR, policy=None):
     result["stage"] = "location"
     result["reason"] = "declined"
     if not record["l"]:
-        result["status"] = "rejected"
+        result["status"] = "declined"
         return result
     result["stage"] = "authority"
     result["reason"] = "no_authority"
